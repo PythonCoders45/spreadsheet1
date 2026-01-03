@@ -1,0 +1,196 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>LocalSheet JS - Base64 Storage</title>
+    <style>
+        :root {
+            --primary: #1a73e8;
+            --secondary: #5f6368;
+            --success: #188038;
+            --border: #dadce0;
+        }
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; padding: 20px; background: #f8f9fa; color: #3c4043; }
+        h2 { margin-top: 0; color: #202124; }
+        
+        .toolbar { 
+            display: flex; gap: 10px; margin-bottom: 20px; align-items: center; 
+            background: white; padding: 15px; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1);
+        }
+
+        button { 
+            padding: 8px 16px; cursor: pointer; border: none; border-radius: 4px; 
+            font-weight: 500; transition: background 0.2s; color: white;
+        }
+        .btn-save { background: var(--primary); }
+        .btn-download { background: var(--success); }
+        .btn-upload { background: var(--secondary); position: relative; }
+        button:hover { opacity: 0.9; }
+
+        input[type="file"] {
+            position: absolute; left: 0; top: 0; opacity: 0; width: 100%; height: 100%; cursor: pointer;
+        }
+
+        #status { font-size: 0.85em; color: var(--secondary); font-style: italic; }
+
+        .table-container { overflow-x: auto; background: white; border-radius: 4px; border: 1px solid var(--border); }
+        table { border-collapse: collapse; min-width: 100%; }
+        th { background: #f1f3f4; border: 1px solid var(--border); font-size: 12px; font-weight: bold; width: 40px; height: 30px; }
+        td { border: 1px solid var(--border); width: 120px; height: 32px; padding: 0; }
+        td input { 
+            border: none; width: 100%; height: 100%; padding: 0 8px; box-sizing: border-box; 
+            outline: none; font-size: 14px; 
+        }
+        td input:focus { background: #e8f0fe; box-shadow: inset 0 0 0 2px var(--primary); }
+    </style>
+</head>
+<body>
+
+    <h2>LocalSheet JS</h2>
+    
+    <div class="toolbar">
+        <button class="btn-save" onclick="saveData()">Save to Browser</button>
+        <button class="btn-download" onclick="downloadFile()">Download .txt (Base64)</button>
+        <button class="btn-upload">
+            Upload & Restore
+            <input type="file" id="fileInput" accept=".txt" onchange="uploadFile(event)">
+        </button>
+        <span id="status"></span>
+    </div>
+
+    <div class="table-container">
+        <table id="spreadsheet">
+            <thead><tr id="header-row"><th></th></tr></thead>
+            <tbody id="sheet-body"></tbody>
+        </table>
+    </div>
+
+    <script>
+        const ROWS = 20;
+        const COLS = 10;
+        const STORAGE_KEY = 'local_sheet_base64';
+
+        // Initialize Table Grid
+        function init() {
+            const headerRow = document.getElementById('header-row');
+            const body = document.getElementById('sheet-body');
+
+            // Columns A, B, C...
+            for (let i = 0; i < COLS; i++) {
+                const th = document.createElement('th');
+                th.innerText = String.fromCharCode(65 + i);
+                headerRow.appendChild(th);
+            }
+
+            // Create Rows
+            for (let r = 0; r < ROWS; r++) {
+                const tr = document.createElement('tr');
+                const rowLabel = document.createElement('th');
+                rowLabel.innerText = r + 1;
+                tr.appendChild(rowLabel);
+
+                for (let c = 0; c < COLS; c++) {
+                    const td = document.createElement('td');
+                    const input = document.createElement('input');
+                    input.id = `cell-${r}-${c}`;
+                    td.appendChild(input);
+                    tr.appendChild(td);
+                }
+                body.appendChild(tr);
+            }
+            loadFromStorage();
+        }
+
+        // --- Core Logic ---
+
+        function updateStatus(msg) {
+            const s = document.getElementById('status');
+            s.innerText = msg;
+            setTimeout(() => s.innerText = "", 3000);
+        }
+
+        // Encode to Base64
+        function encodeData(obj) {
+            const jsonStr = JSON.stringify(obj);
+            // encodeURIComponent handles non-Latin characters before btoa
+            return btoa(unescape(encodeURIComponent(jsonStr)));
+        }
+
+        // Decode from Base64
+        function decodeData(b64) {
+            try {
+                const jsonStr = decodeURIComponent(escape(atob(b64)));
+                return JSON.parse(jsonStr);
+            } catch (e) {
+                console.error("Format error", e);
+                return null;
+            }
+        }
+
+        function saveData() {
+            const data = {};
+            for (let r = 0; r < ROWS; r++) {
+                for (let c = 0; c < COLS; c++) {
+                    const val = document.getElementById(`cell-${r}-${c}`).value;
+                    if (val.trim() !== "") data[`${r}-${c}`] = val;
+                }
+            }
+            localStorage.setItem(STORAGE_KEY, encodeData(data));
+            updateStatus("Saved to browser local storage.");
+        }
+
+        function loadFromStorage() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (stored) renderData(decodeData(stored));
+        }
+
+        function renderData(data) {
+            if (!data) return;
+            // Clear all inputs
+            document.querySelectorAll('td input').forEach(i => i.value = "");
+            // Fill inputs
+            for (const [coord, value] of Object.entries(data)) {
+                const input = document.getElementById(`cell-${coord}`);
+                if (input) input.value = value;
+            }
+        }
+
+        // --- File Operations ---
+
+        function downloadFile() {
+            const stored = localStorage.getItem(STORAGE_KEY);
+            if (!stored) return alert("No data to download. Please save first.");
+
+            const blob = new Blob([stored], { type: 'text/plain' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `sheet_backup_${new Date().getTime()}.txt`;
+            a.click();
+            URL.revokeObjectURL(url);
+        }
+
+        function uploadFile(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                const content = e.target.result;
+                const data = decodeData(content);
+                if (data) {
+                    renderData(data);
+                    localStorage.setItem(STORAGE_KEY, content); // Sync to localstorage
+                    updateStatus("File uploaded and restored!");
+                } else {
+                    alert("Invalid file format.");
+                }
+            };
+            reader.readAsText(file);
+        }
+
+        window.onload = init;
+    </script>
+</body>
+</html>
